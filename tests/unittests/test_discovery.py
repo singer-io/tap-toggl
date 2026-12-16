@@ -3,7 +3,7 @@ from unittest.mock import patch, MagicMock
 
 from tap_toggl.discover import discover_streams, _apply_access_checks
 from tap_toggl.streams import STREAMS, Stream
-from tap_toggl.exceptions import TogglForbiddenError
+from tap_toggl.exceptions import TogglForbiddenError, TogglQuotaWaitTooLongError
 
 
 class TestDiscoveryAccessChecks(unittest.TestCase):
@@ -50,6 +50,34 @@ class TestDiscoveryAccessChecks(unittest.TestCase):
             _apply_access_checks(MagicMock(), streams)
 
         self.assertIn('No streams are accessible', str(ctx.exception))
+
+    @patch('tap_toggl.streams.LOGGER')
+    def test_plan_restricted_stream_is_excluded(self, mock_logger):
+        """A plan-restricted 402 excludes the stream without failing discovery."""
+        from tap_toggl.toggl import Toggl
+
+        response = MagicMock()
+        response.status_code = 402
+        response.reason = 'Payment Required'
+        response.headers = {}
+        with patch.object(Toggl, '__init__', return_value=None):
+            client = Toggl()
+        client.workspace_ids = [123]
+        client.session = MagicMock()
+        client.session.get.return_value = response
+        client.workspaces = MagicMock(return_value=iter([{'id': 123}]))
+        streams = [self._make_stream_entry(name) for name in ('workspaces', 'tasks')]
+
+        _apply_access_checks(client, streams)
+
+        self.assertEqual([entry['tap_stream_id'] for entry in streams], ['workspaces'])
+        client.session.get.assert_called_once()
+        mock_logger.warning.assert_called_once_with(
+            "Plan-restricted Stream: %s, excluding from catalog. HTTP-Error-Message:'%s'",
+            'tasks',
+            '402 Payment Required for url: '
+            'https://api.track.toggl.com/api/v9/workspaces/123/tasks?page=1',
+        )
 
     @patch.object(Stream, 'check_access', return_value=True)
     @patch.object(Stream, 'load_schema', return_value={'properties': {'id': {'type': 'integer'}}})
@@ -114,6 +142,16 @@ class TestStreamCheckAccess(unittest.TestCase):
         from tap_toggl.streams import Tags
         stream = Tags(client=client)
         self.assertTrue(stream.check_access())
+
+    def test_check_access_propagates_quota_errors(self):
+        """Quota exhaustion must not be mistaken for a plan restriction."""
+        from tap_toggl.streams import Tasks
+
+        client = MagicMock()
+        client.tasks.side_effect = TogglQuotaWaitTooLongError('Quota exhausted')
+
+        with self.assertRaises(TogglQuotaWaitTooLongError):
+            Tasks(client=client).check_access()
 
 
 class TestTogglForbiddenError(unittest.TestCase):
