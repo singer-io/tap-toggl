@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.2.1
+  * Exclude plan-restricted streams (402) from catalog during discovery [#30](https://github.com/singer-io/tap-toggl/pull/30)
+
 ## 2.2.0
   * Exclude unauthorized streams (403) from catalog during discovery [#29](https://github.com/singer-io/tap-toggl/pull/29)
 
