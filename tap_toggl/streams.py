@@ -10,7 +10,7 @@ import singer
 from dateutil.parser import parse
 from singer import metadata, utils
 
-from tap_toggl.exceptions import TogglForbiddenError
+from tap_toggl.exceptions import TogglForbiddenError, TogglFeatureNotAvailableError
 
 LOGGER = singer.get_logger()
 KEY_PROPERTIES = ['id']
@@ -101,7 +101,7 @@ class Stream():
     def check_access(self):
         """
         Verify that the API credentials have read access to this stream.
-        Returns True if accessible, False if a 403 Forbidden error is raised.
+        Returns False for forbidden or plan-restricted streams, True otherwise.
         """
         try:
             get_data = getattr(self.client, self.name)
@@ -117,6 +117,13 @@ class Stream():
         except TogglForbiddenError as exc:
             LOGGER.warning(
                 "Unauthorized Stream: %s, excluding from catalog. HTTP-Error-Message:'%s'",
+                self.name,
+                str(exc),
+            )
+            return False
+        except TogglFeatureNotAvailableError as exc:
+            LOGGER.warning(
+                "Plan-restricted Stream: %s, excluding from catalog. HTTP-Error-Message:'%s'",
                 self.name,
                 str(exc),
             )

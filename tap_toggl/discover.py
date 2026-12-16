@@ -40,7 +40,7 @@ def _apply_access_checks(client, streams):
     
     if inaccessible_streams:
         LOGGER.warning(
-            "These streams have been excluded due to HTTP-Error-Code:403 Forbidden: %s",
+            "These streams have been excluded due to HTTP 403 Forbidden or HTTP 402 plan restrictions: %s",
             ", ".join(inaccessible_streams),
         )
 
